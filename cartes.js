@@ -156,7 +156,9 @@ var BIDX={insecticide:0,mouche:1,papier:2,ventouse:3,chasse:4};   // place des c
 BO[1]={id:'papier',n:'Papier toilette',e:'🧻',p:100,d:'Bouche les toilettes d\'un adversaire pendant la manche'};
 BO[2]={id:'ventouse',n:'Ventouse',e:'🪠',p:100,d:'Débouche tes toilettes'};   // prix provisoire
 BO[3]={id:'mouche',n:'Mouches',e:'🪰',p:100,d:'Le joueur touché pioche une carte à chacun de ses tours'};   // prix provisoire
+var BONUS_PRICE=500;   // prix de toutes les cartes bonus dans le magasin
 BO[4]={id:'insecticide',n:'Insecticide',e:'🧴',p:100,d:'Supprime les mouches que tu as reçues'};   // prix provisoire
+BO.forEach(function(x){if(!x.off)x.p=BONUS_PRICE});
 function spriteHTML(i,w,h){
   return '<div class="'+CL+'" style="display:inline-block;width:'+w+';height:'+h+';background-image:url('+SHEET+');background-size:1000% 1000%;background-position:'+((i%10)/9*100)+'% '+(Math.floor(i/10)/9*100)+'%"></div>';
 }
@@ -553,6 +555,24 @@ st.textContent+=
   }catch(e){}};
   window.__zoom={open:open,close:close,step:step};
 })();
+// ===== magasin : avatars caca gratuits, pubs 100/100/100/100/200 or =====
+(function(){
+  var i;for(i=0;i<7&&i<SK.length;i++){SK[i].p=0;if(PF.own.sk.indexOf(i)<0)PF.own.sk.push(i)}   // déjà à toi : il suffit de les équiper
+  Store.save(PF);
+})();
+var AD_GAINS=[100,100,100,100,200];   // or gagné pour la 1re, 2e, 3e, 4e et 5e pub du jour
+function adGain(n){return AD_GAINS[Math.min(n,AD_GAINS.length-1)]}
+goldr=function(){
+  var a=PF.ads;if(a.d!==today()){a.d=today();a.n=0}
+  $('adn').textContent=a.n+' / '+ADN;
+  $('adb').innerHTML=a.n>=ADN?'Reviens demain !':'▶ Regarder une pub (+'+adGain(a.n)+' <img class=pc src=piece.png>)';
+  $('adb').disabled=a.n>=ADN;
+  var pp=document.querySelector('#gold .panel p');if(pp)pp.textContent='Regarde une publicité pour gagner de l\'or : 100 or pour les 4 premières, 200 or pour la 5e (par jour).';
+};
+watchAd=function(){
+  var a=PF.ads;if(a.d!==today()){a.d=today();a.n=0}if(a.n>=ADN)return;
+  var g=adGain(a.n);showRewardedAd(function(){a.n++;gain(0,g,'Pub regardée');goldr()});
+};
 // ===== menu : « Bientôt disponible » à côté du bouton Multijoueurs =====
 (function(){
   var b=document.querySelector('#hm1 .mb.gr');if(!b||b.parentNode.classList.contains('soonw'))return;
