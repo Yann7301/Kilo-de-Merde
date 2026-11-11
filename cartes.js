@@ -599,6 +599,65 @@ Array.prototype.forEach.call(document.querySelectorAll('#rules p'),function(p){i
   var t=document.createElement('span');t.className='soon l';t.innerHTML='<i>🚀</i>Bientôt<br>disponible';
   w.appendChild(b);w.appendChild(t);shopBtn.parentNode.insertBefore(w,shopBtn);
 })();
+// ===== didacticiel : s'affiche une seule fois au 1er lancement, rouvrable depuis les paramètres =====
+st.textContent+=
+'#tuto{position:fixed;inset:0;z-index:15;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;overflow:hidden;background:radial-gradient(circle at 50% 40%,rgba(255,210,80,.28),rgba(6,20,14,.95) 70%);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}'+
+'#tuto.on{display:flex;animation:zfade .3s both}'+
+'.tpan{position:relative;z-index:2;display:flex;align-items:center;gap:16px;width:min(94vw,700px);padding:14px 18px;border:3px solid #f6b82e;border-radius:18px;background:linear-gradient(#123f2e,#0a2a1c);box-shadow:0 0 30px rgba(255,210,80,.45),0 10px 30px #000c;animation:zpop .5s cubic-bezier(.2,1.3,.3,1) both}'+
+'.tpan.nr{animation:zinr .4s cubic-bezier(.2,1.2,.3,1) both}.tpan.nl{animation:zinl .4s cubic-bezier(.2,1.2,.3,1) both}'+
+'.tvis{flex:0 0 42%;position:relative;height:var(--th,170px);display:flex;align-items:center;justify-content:center}'+
+'.tc{position:absolute;animation:tcin .55s cubic-bezier(.2,1.4,.3,1) both}.tc.glow{filter:drop-shadow(0 0 9px #ffd34d)}'+
+'@keyframes tcin{from{opacity:0;margin-top:46px;scale:.5}to{opacity:1;margin-top:0;scale:1}}'+
+'.ttxt{flex:1;text-align:left;min-width:0}.tt{display:block;font-size:21px;color:#ffe27a;text-shadow:0 2px 0 #000,0 0 12px rgba(255,210,80,.5);margin-bottom:6px}.tp{margin:0;font-size:14px;line-height:1.45;max-width:none}'+
+'.tbar{position:relative;z-index:2;display:flex;align-items:center;gap:10px}'+
+'.tdots{display:flex;gap:6px}.tdots i{width:9px;height:9px;border-radius:50%;background:#ffffff44;transition:.2s}.tdots i.on{background:#ffd34d;box-shadow:0 0 8px #ffd34d;transform:scale(1.25)}'+
+'.tbar button{border:0;border-radius:12px;padding:7px 14px;font-weight:800;font-size:14px;cursor:pointer}'+
+'.tskip{background:#0007;color:#fff;border:2px solid #fff4!important}.tprev{background:#fff;color:#222}.tnext{background:var(--gold);color:#222;box-shadow:0 3px 0 #a97a10;animation:soonpulse 1.8s ease-in-out infinite}'+
+'.tbig{position:absolute;left:50%;top:6px;transform:translateX(-50%);font-size:70px;font-weight:900;color:#ffd34d;text-shadow:0 4px 0 #8a5d00,0 0 24px #000;animation:tcount 3s steps(1) infinite}'+
+'@keyframes tcount{0%{content:"3"}}'+
+'.thand{position:absolute;font-size:44px;animation:trem .6s ease-in-out infinite}'+
+'.tfeint{position:relative;width:120px;height:120px;border-radius:50%;border:5px solid #fff;background:url(feinte.png) center/cover;overflow:hidden;box-shadow:0 6px 0 #8a520b,0 0 22px rgba(255,210,80,.55)}'+
+'.tfeint::after{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(transparent calc(360deg - var(--cd)),rgba(70,70,70,.9) 0);animation:tcd 4s linear infinite}'+
+'@keyframes tcd{from{--cd:360deg}to{--cd:0deg}}';
+(function(){
+  var tu=document.createElement('div');tu.id='tuto';
+  tu.innerHTML='<div class="zrays"></div><div class="tpan"><div class="tvis"></div><div class="ttxt"><b class="tt"></b><p class="tp"></p></div></div>'+
+    '<div class="tbar"><button class="tskip">Passer</button><button class="tprev">◀</button><span class="tdots"></span><button class="tnext">Suivant ▶</button></div>';
+  document.body.appendChild(tu);
+  var I=0;
+  function c(i,w,h,x,y,r,d,g){return '<span class="tc'+(g?' glow':'')+'" style="left:calc(50% + '+(x-w/2)+'px);top:calc(50% + '+(y-h/2)+'px);transform:rotate('+r+'deg);animation-delay:'+(d||0)+'s">'+spriteHTML(i,w+'px',h+'px')+'</span>'}
+  function hand(ids,w,h,gap,raised,glow){var n=ids.length,o='';ids.forEach(function(id,k){var t=k-(n-1)/2;o+=c(id,w,h,t*gap,Math.abs(t)*3+(k===raised?-16:0),t*7,k*.08,glow||k===raised)});return o}
+  var S=[
+    {t:'Bienvenue !',x:'Kilo de Merde, le jeu de cartes le plus déjanté ! À la fin de la partie, celui qui a le moins de kilos de merde gagne.',v:function(){return '<img class="tc" src="logo.jpg" alt="" style="height:min(150px,var(--th));left:calc(50% - 98px);top:calc(50% - 75px);border-radius:12px">'}},
+    {t:'Ta main',x:'Tu as 5 cartes. À ton tour, touche une carte puis touche-la encore pour la donner au joueur suivant. Tu as 10 secondes !',v:function(){return hand([14,23,29,33,19],54,81,44,2,false)+'<span class="thand" style="left:50%;margin-left:-22px;top:78%">👆</span>'}},
+    {t:'Le carré',x:'Réunis 4 cartes de même valeur ou de même couleur. Dès que tu les as, le tas de pioche clignote : touche-le vite pour taper !',v:function(){return hand([15,23,31,39],56,84,52,-1,true)+'<span class="thand" style="left:50%;margin-left:-22px;top:76%">🖐️</span>'}},
+    {t:'Suivre',x:'Quand quelqu\'un tape, touche le tas pour le suivre en moins de 3 secondes. Celui qui ne suit pas (ou le dernier) pioche un kilo !',v:function(){return '<span class="thand" style="left:6%;top:30%">🖐️</span><span class="thand" style="left:30%;top:48%;animation-delay:.15s">🖐️</span><span class="thand" style="left:54%;top:30%;animation-delay:.3s">🖐️</span><span class="thand" style="left:76%;top:48%;animation-delay:.45s">🖐️</span>'}},
+    {t:'La feinte',x:'Fais semblant de taper avec le bouton rouge : ceux qui te suivent piochent ! Mais attention : il faut ensuite attendre 60 secondes.',v:function(){return '<div class="tfeint tc"></div>'}},
+    {t:'Les kilos',x:'Chaque carte piochée pèse de 2 à 13 kilos... et l\'as 100 ! Si tu pioches un 7, tu tires la chasse : tous tes kilos repartent sous le tas.',v:function(){return hand([57,93,96,5],58,87,50,3,false)}},
+    {t:'Les bonus',x:'Avant la partie, choisis jusqu\'à 3 bonus : papier toilette, mouches, ventouse, insecticide... Touche-les à ton tour pour les utiliser.',v:function(){return hand([3,2,1,0],58,87,50,-1,true)}},
+    {t:'À toi de jouer !',x:'Gagne des manches pour recevoir de l\'XP et de l\'or, puis achète personnages, dos de cartes et bonus dans le magasin. Bonne partie !',v:function(){return '<img class="tc" src="piece.png" alt="" style="width:130px;height:130px;left:calc(50% - 65px);top:calc(50% - 65px)"><span class="thand" style="left:8%;top:10%;font-size:30px">✨</span><span class="thand" style="left:78%;top:14%;font-size:26px;animation-delay:.3s">✨</span><span class="thand" style="left:70%;top:70%;font-size:30px;animation-delay:.6s">✨</span>'}}
+  ];
+  function th(){var port=window.matchMedia&&matchMedia('(orientation:portrait)').matches;return Math.max(110,Math.min(190,(port?innerWidth:innerHeight)*.5))}
+  function render(dir){
+    var s=S[I],p=tu.querySelector('.tpan');tu.style.setProperty('--th',th()+'px');
+    p.className='tpan'+(dir>0?' nr':dir<0?' nl':'');void p.offsetWidth;
+    tu.querySelector('.tvis').innerHTML=s.v();tu.querySelector('.tt').textContent=s.t;tu.querySelector('.tp').textContent=s.x;
+    tu.querySelector('.tdots').innerHTML=S.map(function(_,k){return '<i'+(k===I?' class="on"':'')+'></i>'}).join('');
+    tu.querySelector('.tprev').style.visibility=I?'visible':'hidden';tu.querySelector('.tnext').textContent=I===S.length-1?'C\'est parti !':'Suivant ▶';
+  }
+  function open(i){I=i||0;tu.classList.remove('on');void tu.offsetWidth;tu.classList.add('on');render(0);sCard()}
+  function close(){tu.classList.remove('on');PF.tuto=true;Store.save(PF)}
+  function go(d){var n=I+d;if(n<0)return;if(n>=S.length){close();return}I=n;render(d);sCard()}
+  tu.querySelector('.tskip').onclick=close;tu.querySelector('.tprev').onclick=function(){go(-1)};tu.querySelector('.tnext').onclick=function(){go(1)};
+  document.addEventListener('keydown',function(e){if(!tu.classList.contains('on'))return;if(e.key==='ArrowRight')go(1);else if(e.key==='ArrowLeft')go(-1);else if(e.key==='Escape')close()});
+  var x0=null;tu.addEventListener('touchstart',function(e){x0=e.touches[0].clientX},{passive:true});
+  tu.addEventListener('touchend',function(e){if(x0===null)return;var dx=e.changedTouches[0].clientX-x0;x0=null;if(Math.abs(dx)>60)go(dx<0?1:-1)},{passive:true});
+  window.addEventListener('resize',function(){if(tu.classList.contains('on'))render(0)});
+  // 1er lancement : après l'apparition du menu ; ensuite, rouvrable depuis les paramètres
+  var _sh=showHome;showHome=function(){_sh();try{if(!PF.tuto)setTimeout(function(){if(!PF.tuto&&!tu.classList.contains('on'))open(0)},600)}catch(e){}};
+  var _setr=setr;setr=function(){_setr();try{var b=document.createElement('button');b.className='sec';b.textContent='📖 Revoir le didacticiel';b.onclick=function(){closeOv('set');open(0)};$('setl').appendChild(b)}catch(e){}};
+  window.__tuto={open:open,close:close,go:go};
+})();
 // ----- branchement sur le jeu existant
 var _render=render;render=function(){_render.apply(this,arguments);try{skin()}catch(e){}};
 var _start=start;start=function(n){_start(n);try{['toilettes_bouchees.mp4','ventouse.mp4','mouches.mp4','insecticide.mp4'].forEach(function(u){fetch(u).catch(function(){})})}catch(e){}try{G.tas=buildTas();giveAIBonus();render()}catch(e){}};
