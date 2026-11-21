@@ -295,6 +295,7 @@ function fxAnim(done,src,caption){
 function tpCaption(from,t){return from.me?'🧻 Tu bouches les toilettes de '+t.nm+' !':t.me?'🧻 '+from.nm+' bouche tes toilettes !':'🧻 '+from.nm+' bouche les toilettes de '+t.nm+' !'}
 // donne le papier toilette (joueur ou IA) : animation, puis les toilettes de la cible sont bouchées jusqu'à la fin de la manche
 function giveTP(from,t){
+  if(window.MP&&window.MP.on&&from.me){window.MP.bonus('papier',t.i);return true}
   var k=(from.bn||[]).findIndex(function(b){return b.id==='papier'});if(k<0)return false;
   from.bn.splice(k,1);G.tpSel=false;G.tgt=null;
   if(from.me){G.tk=(G.tk||0)+1;clearRing()}
@@ -310,6 +311,7 @@ function giveTP(from,t){
 // mouches (joueur ou IA) : la cible pioche une carte à chacun de ses tours, jusqu'à la fin de la manche
 function fliesCaption(from,t){return from.me?'🪰 Tu envoies les mouches sur '+t.nm+' !':t.me?'🪰 '+from.nm+' t\'envoie les mouches !':'🪰 '+from.nm+' envoie les mouches sur '+t.nm+' !'}
 function giveFlies(from,t){
+  if(window.MP&&window.MP.on&&from.me){window.MP.bonus('mouche',t.i);return true}
   var k=(from.bn||[]).findIndex(function(b){return b.id==='mouche'});if(k<0)return false;
   from.bn.splice(k,1);G.tpSel=false;G.tgt=null;
   if(from.me){G.tk=(G.tk||0)+1;clearRing()}
@@ -324,6 +326,7 @@ function giveFlies(from,t){
 }
 // insecticide (joueur ou IA) : supprime les mouches que l'on a reçues
 function useInsecticide(p){
+  if(window.MP&&window.MP.on&&p.me){window.MP.bonus('insecticide');return true}
   var k=(p.bn||[]).findIndex(function(b){return b.id==='insecticide'});if(k<0||!p.fl)return false;
   p.bn.splice(k,1);
   if(p.me){G.tk=(G.tk||0)+1;clearRing()}
@@ -337,6 +340,7 @@ function useInsecticide(p){
 }
 // ventouse (joueur ou IA) : retire le papier toilette que l'on a reçu
 function useVentouse(p){
+  if(window.MP&&window.MP.on&&p.me){window.MP.bonus('ventouse');return true}
   var k=(p.bn||[]).findIndex(function(b){return b.id==='ventouse'});if(k<0||!p.tp)return false;
   p.bn.splice(k,1);
   if(p.me){G.tk=(G.tk||0)+1;clearRing()}
@@ -693,7 +697,7 @@ function backFromHidden(){
   if(hiddenPause){
     hiddenPause=false;
     var qv=document.getElementById('qv');if(!(qv&&qv.style.display==='flex'))paused=false;
-    if(G&&G.P&&G.phase==='turn'&&G.cur===0){G.tk=(G.tk||0)+1;clearRing();startTimer()}   // ton chrono repart à zéro
+    if(G&&G.P&&G.phase==='turn'&&G.cur===0&&!(window.MP&&window.MP.on)){G.tk=(G.tk||0)+1;clearRing();startTimer()}   // ton chrono repart à zéro
   }
   scheduleRefresh();
 }
@@ -704,5 +708,6 @@ document.addEventListener('visibilitychange',function(){
 ['pageshow','focus'].forEach(function(ev){window.addEventListener(ev,backFromHidden)});
 ['resize','orientationchange','fullscreenchange'].forEach(function(ev){window.addEventListener(ev,scheduleRefresh)});
 if(window.visualViewport)visualViewport.addEventListener('resize',scheduleRefresh);
+window.KDM={fxAnim:fxAnim,tpCaption:tpCaption,fliesCaption:fliesCaption,spriteHTML:spriteHTML,BIDX:BIDX};   // utilisé par multi.js
 try{if(typeof G!=='undefined'&&G&&G.P)render()}catch(e){}
 })();
