@@ -3,9 +3,18 @@
    avec un robot en renfort, avec déconnexion/reconnexion, messages truqués, contrôle de confidentialité et limite de débit. */
 const { start } = require('./server'), { createBot } = require('./bot'), E = require('./engine');
 const SCALE = 20, TIMEOUT = 150000;
+if (typeof WebSocket === 'undefined' || typeof fetch === 'undefined') { console.log('Il faut Node.js 22 ou plus (tape : node --version). Sur Termux : pkg upgrade nodejs'); process.exit(2); }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+let CUR = 'démarrage', snap = () => '';
 const results = []; const ok = (cond, msg) => { results.push([!!cond, msg]); console.log((cond ? '  OK  ' : ' ÉCHEC ') + msg); };
-async function waitFor(cond, ms = 10000, step = 30) { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (cond()) return true; await sleep(step); } return false; }
+async function waitFor(cond, ms = 10000, step = 30) {
+  const t0 = Date.now(); let beat = t0;
+  while (Date.now() - t0 < ms) {
+    if (cond()) return true; await sleep(step);
+    if (Date.now() - beat > 5000) { beat = Date.now(); console.log('     … toujours en attente (' + Math.round((Date.now() - t0) / 1000) + ' s) : ' + CUR + ' ' + snap()); }
+  }
+  console.log(' ÉCHEC délai dépassé à l\'étape : ' + CUR + ' ' + snap()); return false;
+}
 
 (async () => {
   const srv = await start(0, { scale: SCALE }), port = srv.address().port, url = 'ws://127.0.0.1:' + port;
@@ -41,7 +50,8 @@ async function waitFor(cond, ms = 10000, step = 30) { const t0 = Date.now(); whi
   for (const c of [A, B, C, D]) await c.connect();
   ok([A, B, C, D].every(c => /^[0-9a-f]{32}$/.test(c.id)), 'les 4 joueurs reçoivent un identifiant de session');
 
-  A.send({ t: 'create' }); await waitFor(() => A.room);
+  snap = () => A && A.view ? '[manche ' + A.view.round + '/' + A.view.rounds + ', phase ' + A.view.phase + ']' : '';
+  CUR = 'création de la salle'; A.send({ t: 'create' }); await waitFor(() => A.room);
   const code = A.room.code; ok(/^[A-Z2-9]{4}$/.test(code) && A.room.host, 'Alice crée la salle ' + code);
   for (const c of [B, C, D]) { c.send({ t: 'join', room: code.toLowerCase() }); }
   await waitFor(() => A.room.members.length === 4); ok(A.room.members.length === 4, 'Bob, Chloé et Dan rejoignent (code accepté en minuscules)');
@@ -54,13 +64,13 @@ async function waitFor(cond, ms = 10000, step = 30) { const t0 = Date.now(); whi
   const X = mk('Intrus'); await X.connect(); X.send({ t: 'a', a: { t: 'tap' } }); X.send({ t: 'join', room: 'ZZZZ' }); await sleep(150);
   ok(X.errors.length >= 2, "un joueur hors partie ne peut ni jouer ni rejoindre une salle qui n'existe pas");
 
-  A.send({ t: 'start', n: 5 });
+  CUR = 'lancement de la partie'; A.send({ t: 'start', n: 5 });
   await waitFor(() => A.view && A.view.n === 5, 5000); ok(A.view && A.view.n === 5 && A.view.players.length === 5, 'partie lancée : 4 joueurs + 1 robot');
   ok([A, B, C, D].every(c => c.seat >= 0 && c.view.you === c.seat), 'chacun connaît sa place à la table');
   [A, B, C, D].forEach(c => c.play());
 
   // déconnexion brutale puis retour avec le même identifiant
-  await waitFor(() => A.view.round >= 2 && A.view.phase === 'turn', TIMEOUT);
+  CUR = 'partie en cours (attente de la manche 2)'; await waitFor(() => A.view.round >= 2 && A.view.phase === 'turn', TIMEOUT);
   const seatC = C.seat; clearInterval(C.drive); C.ws.close();
   await waitFor(() => A.view.players[seatC].auto, 5000);
   ok(A.view.players[seatC].auto === true, 'Chloé se déconnecte : un robot prend sa place aux yeux des autres');
@@ -68,7 +78,7 @@ async function waitFor(cond, ms = 10000, step = 30) { const t0 = Date.now(); whi
   ok(C.view && C.view.you === seatC && C.view.players[seatC].auto === false, 'Chloé revient avec son identifiant : elle retrouve sa place et la main');
   C.play();
 
-  const finished = await waitFor(() => [A, B, C, D].every(c => c.view && c.view.phase === 'over'), TIMEOUT, 100);
+  CUR = 'fin de la partie'; const finished = await waitFor(() => [A, B, C, D].every(c => c.view && c.view.phase === 'over'), TIMEOUT, 100);
   ok(finished, 'la partie va jusqu\'au bout (classement final reçu par les 4 joueurs)');
   if (finished) {
     const r0 = JSON.stringify(A.view.over.ranking);

@@ -25,7 +25,12 @@ function start(port, opts = {}) {
     let f = path.normalize(path.join(STATIC, url === '/' ? 'index.html' : url));
     if (!f.startsWith(path.resolve(STATIC))) { res.writeHead(403); res.end(); return; }   // pas de sortie du dossier
     fs.readFile(f, (err, data) => {
-      if (err) { res.writeHead(404); res.end('introuvable'); return; }
+      if (err) {
+        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+        res.end('Fichier introuvable : ' + url + '\nDossier du jeu utilisé : ' + path.resolve(STATIC) + '\n' +
+          (fs.existsSync(path.join(STATIC, 'index.html')) ? '' : "ATTENTION : il n'y a pas de index.html dans ce dossier.\nRelance avec STATIC=<le dossier où se trouve ton index.html>.\n"));
+        return;
+      }
       res.writeHead(200, { 'content-type': MIME[path.extname(f).toLowerCase()] || 'application/octet-stream' }); res.end(data);
     });
   });
@@ -203,8 +208,10 @@ function start(port, opts = {}) {
     }
   }
 
-  return new Promise(resolve => {
+  return new Promise((resolve, reject) => {
+    server.once('error', err => { clearInterval(gc); clearInterval(hb); reject(err); });   // port déjà pris, etc.
     server.listen(port, () => {
+      server.removeAllListeners('error'); server.on('error', e => console.error('erreur du serveur :', e.message));
       server.stop = () => { clearInterval(gc); clearInterval(hb); rooms.forEach(r => clearInterval(r.loop)); server.close(); server.closeAllConnections && server.closeAllConnections(); };
       server.rooms = rooms; server.sessions = sessions;
       resolve(server);
@@ -214,6 +221,24 @@ function start(port, opts = {}) {
 
 module.exports = { start };
 if (require.main === module) {
-  const port = +process.env.PORT || 8080;
-  start(port).then(() => console.log('Serveur Kilo de merde sur le port ' + port + (process.env.STATIC ? ' (jeu servi depuis ' + process.env.STATIC + ')' : '')));
+  (async () => {
+    let port = +process.env.PORT || 8080, srv = null;
+    for (let i = 0; i < 15 && !srv; i++) {
+      try { srv = await start(port); }
+      catch (e) {
+        if (e.code !== 'EADDRINUSE') { console.error('Impossible de démarrer le serveur :', e.message); process.exit(1); }
+        console.log('⚠️  Le port ' + port + " est déjà utilisé (un ancien serveur tourne peut-être encore). J'essaie le port " + (port + 1) + '…\n    Pour arrêter les anciens serveurs : pkill -f server.js   (ou ferme l\'autre fenêtre Termux)');
+        port++;
+      }
+    }
+    if (!srv) { console.error('Aucun port libre trouvé entre 8080 et ' + port + '.'); process.exit(1); }
+    console.log('Serveur Kilo de merde sur le port ' + port + (process.env.STATIC ? ' (jeu servi depuis ' + path.resolve(process.env.STATIC) + ')' : ''));
+    const S = process.env.STATIC;
+    if (S) {
+      if (!fs.existsSync(path.join(S, 'index.html'))) console.log('⚠️  ATTENTION : pas de index.html dans ' + path.resolve(S) + ' : Chrome affichera « introuvable ».\n    Relance avec STATIC=<le dossier où se trouve ton index.html>  (pour le trouver : find ~ -name index.html)');
+      else if (!fs.existsSync(path.join(S, 'multi.js'))) console.log('⚠️  multi.js est absent de ' + path.resolve(S) + ' : copie-le dans le dossier du jeu.');
+      else if (!/multi\.js/.test(fs.readFileSync(path.join(S, 'index.html'), 'utf8'))) console.log('⚠️  index.html ne charge pas multi.js : ajoute <script src="multi.js"></script> après cartes.js.');
+      else console.log('Jeu prêt : ouvre http://127.0.0.1:' + port + ' dans Chrome.');
+    } else console.log('Serveur seul (sans le jeu). Pour servir le jeu : STATIC=<dossier du jeu> node server.js');
+  })();
 }
