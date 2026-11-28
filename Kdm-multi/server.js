@@ -99,7 +99,7 @@ function start(port, opts = {}) {
   // ---------- salles et sessions
   const cleanName = s => String(s == null ? '' : s).replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, MAX_NAME) || 'Joueur';
   function newCode() { const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; for (let t = 0; t < 50; t++) { let c = ''; for (let i = 0; i < 4; i++) c += A[crypto.randomInt(A.length)]; if (!rooms.has(c)) return c; } return null; }
-  function roomInfo(r, s) { return { t: 'room', code: r.code, host: r.host === s.id, started: !!r.game, members: r.members.map(m => ({ name: m.name, you: m.id === s.id, host: m.id === r.host })), max: 6 }; }
+  function roomInfo(r, s) { return { t: 'room', code: r.code, host: r.host === s.id, started: !!r.game, members: r.members.map(m => ({ name: m.name, you: m.id === s.id, host: m.id === r.host, av: m.av | 0, lvl: m.lvl | 0 || 1, ready: !!m.ready })), n: r.n || 4, max: 6 }; }
   function broadcastRoom(r) { r.members.forEach(m => { if (m.conn) m.conn.send(roomInfo(r, m)); }); }
   function sendState(r, force) {
     const G = r.game; if (!G) return; const now = Date.now();
@@ -174,8 +174,8 @@ function start(port, opts = {}) {
         if (s.room) { c.send({ t: 'err', msg: 'déjà dans une salle' }); return; }
         if (rooms.size >= MAX_ROOMS) { c.send({ t: 'err', msg: 'serveur plein' }); return; }
         const code = newCode(); if (!code) { c.send({ t: 'err', msg: 'serveur plein' }); return; }
-        const r = { code, host: s.id, members: [], game: null, bots: {}, created: Date.now() };
-        rooms.set(code, r); r.members.push(s); s.room = r; s.bonus = []; broadcastRoom(r); return;
+        const r = { code, host: s.id, n: 4, members: [], game: null, bots: {}, created: Date.now() };
+        rooms.set(code, r); r.members.push(s); s.room = r; s.bonus = []; s.ready = false; broadcastRoom(r); return;
       }
       case 'join': {
         if (s.room) { c.send({ t: 'err', msg: 'déjà dans une salle' }); return; }
@@ -183,19 +183,33 @@ function start(port, opts = {}) {
         if (!r) { c.send({ t: 'err', msg: 'salle introuvable' }); return; }
         if (r.game) { c.send({ t: 'err', msg: 'partie déjà commencée' }); return; }
         if (r.members.length >= 6) { c.send({ t: 'err', msg: 'salle pleine' }); return; }
-        r.members.push(s); s.room = r; s.bonus = []; r.emptySince = null; broadcastRoom(r); return;
+        r.members.push(s); s.room = r; s.bonus = []; s.ready = false; r.emptySince = null; broadcastRoom(r); return;
       }
       case 'leave': leave(s, false); c.send({ t: 'left' }); return;
       case 'bonus': {   // choix des bonus avant la partie (3 emplacements)
         if (!s.room || s.room.game) return;
         s.bonus = (Array.isArray(m.slots) ? m.slots : []).filter(x => ALLOWED_BONUS.includes(x)).slice(0, 3);   // plus tard : vérifié avec l'inventaire du compte
-        s.av = Number.isInteger(m.av) && m.av >= 0 && m.av < 64 ? m.av : 0;           // avatar et niveau : affichage seulement
-        s.lvl = Number.isInteger(m.lvl) && m.lvl >= 1 && m.lvl <= 999 ? m.lvl : 1; return;
+        const av = Number.isInteger(m.av) && m.av >= 0 && m.av < 64 ? m.av : 0, lvl = Number.isInteger(m.lvl) && m.lvl >= 1 && m.lvl <= 999 ? m.lvl : 1;   // avatar et niveau : affichage seulement
+        const changed = s.av !== av || s.lvl !== lvl; s.av = av; s.lvl = lvl;
+        if (changed) broadcastRoom(s.room);
+        return;
+      }
+      case 'ready': {   // « je suis prêt » : vu par tout le monde dans le salon
+        const r = s.room; if (!r || r.game) return;
+        const v = !!m.v; if (s.ready !== v) { s.ready = v; broadcastRoom(r); }
+        return;
+      }
+      case 'size': {    // le créateur choisit le nombre de joueurs (les places libres seront des robots)
+        const r = s.room; if (!r || r.game) return;
+        if (r.host !== s.id) { c.send({ t: 'err', msg: 'seul le créateur choisit le nombre de joueurs' }); return; }
+        const n = m.n | 0; if (n < 3 || n > 6) { c.send({ t: 'err', msg: 'entre 3 et 6 joueurs' }); return; }
+        if (n < r.members.length) { c.send({ t: 'err', msg: 'trop de joueurs déjà dans la salle' }); return; }
+        r.n = n; broadcastRoom(r); return;
       }
       case 'start': {
         const r = s.room; if (!r || r.game) { c.send({ t: 'err', msg: 'pas de salle à lancer' }); return; }
         if (r.host !== s.id) { c.send({ t: 'err', msg: 'seul le créateur lance la partie' }); return; }
-        r.members.forEach(x => { x.bonus = x.bonus || []; }); startGame(r, +m.n); return;
+        r.members.forEach(x => { x.bonus = x.bonus || []; }); startGame(r, (+m.n) || r.n); return;
       }
       case 'a': {   // action de jeu
         const r = s.room; if (!r || !r.game) { c.send({ t: 'err', msg: 'pas de partie en cours' }); return; }
