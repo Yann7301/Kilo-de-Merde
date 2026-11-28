@@ -19,6 +19,11 @@
     '#mp .code{font-size:34px;font-weight:900;letter-spacing:6px;color:var(--gold);text-shadow:0 2px 0 #000}' +
     '#mp .mem{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}#mp .mem span{background:#0007;border-radius:10px;padding:3px 10px;font-size:13px;font-weight:800}#mp .mem span.h{outline:2px solid var(--gold)}' +
     '#mp .row2 .mb{text-align:center}#mp small.st{min-height:16px;opacity:.9}' +
+    '#mp.inroom h2{display:none}#mp.inroom{gap:6px}#mp .panel{max-width:94vw}#mp .lob{display:grid;grid-template-columns:1.25fr 1fr;gap:14px;align-items:start;text-align:left}#mp .lobl,#mp .lobr{display:flex;flex-direction:column;gap:6px;align-items:stretch;min-width:0}' +
+    '#mp .cnt2{font-size:12px;font-weight:800;color:#ffe39a;text-align:center}#mp .seats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}' +
+    '#mp .seat{background:#0007;border-radius:10px;padding:5px 2px;display:flex;flex-direction:column;align-items:center;gap:1px;min-width:0}#mp .seat.h{outline:2px solid var(--gold)}#mp .seat.me{background:#1f5a38}#mp .seat.bot{opacity:.55;border:2px dashed #fff5}' +
+    '#mp .sav{width:40px;height:40px;border-radius:50%;overflow:hidden;border:2px solid var(--gold);background:#3a2410;display:flex;align-items:center;justify-content:center;font-size:22px}#mp .sav .av{width:100%;height:100%;border:0;border-radius:50%}#mp .sav svg{width:100%;height:100%;display:block}' +
+    '#mp .seat b{font-size:11px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#mp .seat small{font-size:9px;opacity:.8}#mp .seat i{font-style:normal;font-size:10px;color:#7dff9a}#mp .seat i.w{color:#ffd34d;opacity:.8}' +
     '#hm1 .mb.gr:not(:disabled){background:linear-gradient(#3fd6c6,#1b8f9e);box-shadow:0 4px 0 #0b4f58,0 0 12px rgba(63,214,198,.55)}';
   document.head.appendChild(st);
   const mp = document.createElement('div');
@@ -54,8 +59,15 @@
     clearTimeout(retry); retry = setTimeout(() => { if (shouldReconnect && !ws) connect(MP.url, MP.name).catch(() => onClose()); }, 1500);
   }
   function onMsg(m) {
-    if (m.t === 'room') { MP.room = m; if (MP.state !== 'room' || !MP.inGame) { MP.state = 'room'; if (!MP.inGame) mpRender(); } }
-    else if (m.t === 'left') { MP.room = null; MP.state = 'menu'; mpRender(); }
+    if (m.t === 'room') {
+      const old = MP.room && MP.room.code === m.code ? MP.room.members.map(x => x.name) : null;
+      if (!old) MP.ready = false;
+      if (old && !MP.inGame) {
+        m.members.forEach(x => { if (!old.includes(x.name) && !x.you) { toast('➕ ' + x.name + ' a rejoint la salle', 2200); sCard(); } });
+        old.forEach(n => { if (!m.members.some(x => x.name === n)) toast('➖ ' + n + ' a quitté la salle', 2200); });
+      }
+      MP.room = m; if (MP.state !== 'room' || !MP.inGame) { MP.state = 'room'; if (!MP.inGame) mpRender(); } }
+    else if (m.t === 'left') { MP.room = null; MP.ready = false; MP.state = 'menu'; mpRender(); }
     else if (m.t === 'state') onState(m.v, m.seat);
     else if (m.t === 'ev') { if (MP.inGame) onEvents(m.list); }
     else if (m.t === 'refused') { if (MP.inGame) vib(40); }
@@ -74,6 +86,7 @@
   }
   function mpRender() {
     const b = $('mpbody'); if (!b) return;
+    mp.classList.toggle('inroom', MP.state === 'room' && !!MP.room);   // dans la salle : on cache le titre pour que tout tienne à l'écran
     if (MP.state === 'config') {
       b.innerHTML = '<label>Ton pseudo</label><input id="mpname" class="mpin" maxlength="16" value="' + MP.name.replace(/"/g, '') + '">' +
         '<label>Adresse du serveur</label><input id="mpurl" class="mpin" value="' + MP.url.replace(/"/g, '') + '" autocapitalize="off" autocorrect="off" spellcheck="false">' +
@@ -92,20 +105,23 @@
       $('mpcr').onclick = () => send({ t: 'create' });
       $('mpjn').onclick = () => send({ t: 'join', room: $('mpcode').value.trim() });
     } else if (MP.state === 'room' && MP.room) {
-      const r = MP.room;
-      b.innerHTML = '<label>Code de la salle (à donner à tes amis)</label><div class="code">' + r.code + '</div>' +
-        '<div class="mem">' + r.members.map(m => '<span class="' + (m.host ? 'h' : '') + '">' + (m.host ? '👑 ' : '') + m.name.replace(/</g, '') + (m.you ? ' (toi)' : '') + '</span>').join('') + '</div>' +
-        '<label>Tes bonus pour cette partie</label><div id="mpslots"></div>' +
-        (r.host ? '<label>Nombre de joueurs (les places libres sont prises par des robots)</label><div class="row2" id="mpn"></div><button class="mb g" id="mpgo2" style="text-align:center">▶ Lancer la partie</button>'
-          : '<small class="st">En attente du lancement par le créateur…</small>') +
-        '<button class="mb sm" id="mpleave" style="text-align:center">Quitter la salle</button>';
+      const r = MP.room, N = Math.max(r.n || 4, r.members.length), nb = Math.max(0, N - r.members.length), esc = x => String(x).replace(/[<>&"]/g, '');
+      const seat = m => '<div class="seat' + (m.host ? ' h' : '') + (m.you ? ' me' : '') + '"><div class="sav">' + avatar(m.av) + '</div><b>' + (m.host ? '👑 ' : '') + esc(m.name) + '</b><small>Niv ' + m.lvl + (m.you ? ' · toi' : '') + '</small>' + (m.ready ? '<i>✅ prêt</i>' : (m.host ? '<i>créateur</i>' : '<i class="w">en attente</i>')) + '</div>';
+      const bot = '<div class="seat bot"><div class="sav">🤖</div><b>Robot</b><small>complète la table</small><i class="w">&nbsp;</i></div>';
+      const ready = r.members.filter(m => m.ready && !m.host).length, others = r.members.length - 1;
+      b.innerHTML = '<div class="lob"><div class="lobl"><label>Code de la salle (à donner à tes amis)</label><div class="code">' + r.code + '</div>' +
+        '<div class="cnt2">👥 ' + r.members.length + ' joueur' + (r.members.length > 1 ? 's' : '') + (nb ? ' · 🤖 ' + nb + ' robot' + (nb > 1 ? 's' : '') : '') + ' · table de ' + N + '</div>' +
+        '<div class="seats">' + r.members.map(seat).join('') + Array(nb + 1).join(bot) + '</div></div>' +
+        '<div class="lobr"><label>Tes bonus pour cette partie</label><div id="mpslots"></div>' +
+        (r.host ? '<label>Joueurs à la table (les places libres : robots)</label><div class="row2" id="mpn"></div><button class="mb g" id="mpgo2" style="text-align:center">▶ Lancer la partie' + (others > 0 ? ' (' + ready + '/' + others + ' prêts)' : '') + '</button>'
+          : '<button class="mb ' + (MP.ready ? 'or' : 'g') + '" id="mpready" style="text-align:center">' + (MP.ready ? '✋ Je ne suis plus prêt' : '✅ Je suis prêt') + '</button><small class="st">Le créateur lance la partie.</small>') +
+        '<button class="mb sm" id="mpleave" style="text-align:center">Quitter la salle</button></div></div>';
       if (bonusSlots) { $('mpslots').appendChild(bonusSlots); renderBonusSlots(); }
       sendProfile();
       if (r.host) {
-        let n = Math.max(3, r.members.length, MP.wantN || 4); MP.wantN = n;
-        const nb = $('mpn'); [3, 4, 5, 6].forEach(k => { const x = document.createElement('button'); x.className = 'sec'; x.textContent = k; x.disabled = k < r.members.length; x.style.outline = k === MP.wantN ? '3px solid var(--gold)' : ''; x.onclick = () => { MP.wantN = k; mpRender(); }; nb.appendChild(x); });
-        $('mpgo2').onclick = () => { sendProfile(); send({ t: 'start', n: Math.max(MP.wantN, r.members.length) }); };
-      }
+        const nbx = $('mpn'); [3, 4, 5, 6].forEach(k => { const x = document.createElement('button'); x.className = 'sec'; x.textContent = k; x.disabled = k < r.members.length; x.style.outline = k === N ? '3px solid var(--gold)' : ''; x.onclick = () => send({ t: 'size', n: k }); nbx.appendChild(x); });
+        $('mpgo2').onclick = () => { sendProfile(); send({ t: 'start', n: N }); };
+      } else $('mpready').onclick = () => { MP.ready = !MP.ready; send({ t: 'ready', v: MP.ready }); mpRender(); };
       $('mpleave').onclick = () => { send({ t: 'leave' }); };
     }
   }
