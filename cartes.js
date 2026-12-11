@@ -711,3 +711,43 @@ if(window.visualViewport)visualViewport.addEventListener('resize',scheduleRefres
 window.KDM={fxAnim:fxAnim,tpCaption:tpCaption,fliesCaption:fliesCaption,spriteHTML:spriteHTML,BIDX:BIDX};   // utilisé par multi.js
 try{if(typeof G!=='undefined'&&G&&G.P)render()}catch(e){}
 })();
+
+/* ===== Volumes séparés (musique / bruitages) + petit clic dans les menus =====
+   Tout le son passe par deux « bus » : celui de la musique (créé pendant musicStart) et celui des bruitages (tout le reste).
+   Les curseurs sont dans ⚙️ Paramètres ; les valeurs sont gardées dans PF.set.vm (musique) et PF.set.vs (bruitages). */
+(function(){
+  try{
+    if(typeof AudioNode==='undefined'||typeof musicStart!=='function'||typeof setr!=='function')return;
+    var cat=null,buses={},_c=AudioNode.prototype.connect;window.__kdmBuses=buses;
+    function key(c){return c==='mus'?'vm':'vs'}
+    function vol(c){var v=PF.set&&PF.set[key(c)];return typeof v==='number'?Math.max(0,Math.min(1,v)):1}
+    function bus(ctx,c){if(!buses[c]||buses[c].context!==ctx){var g=ctx.createGain();g.gain.value=vol(c);_c.call(g,ctx.destination);buses[c]=g}return buses[c]}
+    AudioNode.prototype.connect=function(d){
+      try{if(typeof AudioDestinationNode!=='undefined'&&d instanceof AudioDestinationNode)return _c.call(this,bus(d.context,cat||'sfx'))}catch(e){}
+      return _c.apply(this,arguments)};
+    var _ms=musicStart;musicStart=function(){cat='mus';try{return _ms.apply(this,arguments)}finally{cat=null}};
+    function apply(c,v){PF.set[key(c)]=v;if(buses[c])buses[c].gain.value=v}
+    var st=document.createElement('style');
+    st.textContent='.vols{display:flex;flex-direction:column;gap:6px}.vols .vr{display:flex;flex-direction:column;align-items:stretch;gap:4px}.vols .vr input{width:100%;accent-color:#ffd34d}';
+    document.head.appendChild(st);
+    var _s=setr;setr=function(){_s();try{
+      var l=$('setl'),tg=l.querySelectorAll('.tg'),ref=tg[tg.length-1];if(!ref)return;
+      var box=document.createElement('div');box.className='vols';
+      var row=function(c,lab){var d=document.createElement('div');d.className='tg vr';d.innerHTML='<span>'+lab+'</span><input type="range" min="0" max="100" step="5" value="'+Math.round(vol(c)*100)+'">';
+        var inp=d.querySelector('input');inp.oninput=function(){apply(c,inp.value/100)};
+        inp.onchange=function(){Store.save(PF);if(c==='sfx'){try{sCard();setTimeout(sPlop,160)}catch(e){}}};return d};
+      box.appendChild(row('mus','🎵 Volume de la musique'));box.appendChild(row('sfx','🔊 Volume des bruitages'));
+      ref.parentNode.insertBefore(box,ref.nextSibling)
+    }catch(e){}};
+    // petit clic dans les menus et les fenêtres (fichier sons/clic.mp3, s'il existe)
+    var CL=null,cl=0;
+    function loadClic(){if(cl)return;cl=1;try{fetch('sons/clic.mp3').then(function(r){return r.ok?r.arrayBuffer():Promise.reject()}).then(function(b){return au().decodeAudioData(b)}).then(function(d){CL=d}).catch(function(){})}catch(e){}}
+    document.addEventListener('pointerdown',function(e){
+      var t=e.target&&e.target.closest&&e.target.closest('#menu button,.ov button');
+      if(!t||t.disabled)return;
+      if(typeof mute!=='undefined'&&mute)return;
+      loadClic();if(!CL)return;
+      try{var a=au(),s=a.createBufferSource();s.buffer=CL;s.connect(a.destination);s.start()}catch(x){}
+    },true);
+  }catch(e){}
+})();

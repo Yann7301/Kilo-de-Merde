@@ -1,9 +1,13 @@
-Dépose ici tes vrais sons (format .mp3). Le jeu les utilise automatiquement s'ils existent,
+Sons du jeu (format .mp3). Le jeu utilise automatiquement les fichiers présents ici ;
+si un fichier manque (ou si tu le supprimes), il garde le son synthétisé d'origine.
 
-sinon il garde les sons synthétisés. Noms attendus :
+Noms attendus :
+  card (carte donnée)   slap (main sur le tas)   whoosh (feinte, main qui se retire)   plop
+  tick (chrono)   bip (carré prêt à taper)   flush (chasse d'eau)
+  win / lose / level (victoire, défaite, niveau gagné)
+  clic (clic dans les menus)
+  rire (feinte) et bah (carte de merde) : voix à enregistrer toi-même, non fournis
+  musique_menu et musique_jeu (musiques de l'accueil et de la partie, en boucle)
 
-rire.mp3 (feinte)  bah.mp3 (carte de merde)  flush.mp3 (chasse d'eau)  slap.mp3 (main sur le tas)
-
-whoosh.mp3 (feinte, main qui se retire)  plop.mp3  card.mp3 (carte donnée)  tick.mp3 (chrono)
-
-win.mp3  lose.mp3  level.mp3 (niveau gagné)  musique.mp3 (musique de fond en boucle)
+Les sons fournis ont été créés de zéro (synthèse), sans aucun échantillon externe.
+Pour les refaire ou les modifier : outils/gen_sons.py (python3 gen_sons.py sons).
