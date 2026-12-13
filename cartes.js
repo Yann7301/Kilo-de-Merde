@@ -721,12 +721,14 @@ try{if(typeof G!=='undefined'&&G&&G.P)render()}catch(e){}
     var cat=null,buses={},_c=AudioNode.prototype.connect;window.__kdmBuses=buses;
     function key(c){return c==='mus'?'vm':'vs'}
     function vol(c){var v=PF.set&&PF.set[key(c)];return typeof v==='number'?Math.max(0,Math.min(1,v)):1}
+    window.KDM_vol=vol;
+    document.addEventListener('play',function(e){var v=e.target;if(v&&v.tagName==='VIDEO'){try{v.volume=vol('sfx')}catch(x){}}},true);   // les vidéos des bonus suivent le volume des bruitages
     function bus(ctx,c){if(!buses[c]||buses[c].context!==ctx){var g=ctx.createGain();g.gain.value=vol(c);_c.call(g,ctx.destination);buses[c]=g}return buses[c]}
     AudioNode.prototype.connect=function(d){
       try{if(typeof AudioDestinationNode!=='undefined'&&d instanceof AudioDestinationNode)return _c.call(this,bus(d.context,cat||'sfx'))}catch(e){}
       return _c.apply(this,arguments)};
     var _ms=musicStart;musicStart=function(){cat='mus';try{return _ms.apply(this,arguments)}finally{cat=null}};
-    function apply(c,v){PF.set[key(c)]=v;if(buses[c])buses[c].gain.value=v}
+    function apply(c,v){PF.set[key(c)]=v;if(buses[c])buses[c].gain.value=v;if(c==='sfx')document.querySelectorAll('video').forEach(function(m){try{m.volume=v}catch(x){}})}
     var st=document.createElement('style');
     st.textContent='.vols{display:flex;flex-direction:column;gap:6px}.vols .vr{display:flex;flex-direction:column;align-items:stretch;gap:4px}.vols .vr input{width:100%;accent-color:#ffd34d}';
     document.head.appendChild(st);
