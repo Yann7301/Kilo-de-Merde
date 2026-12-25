@@ -753,3 +753,26 @@ try{if(typeof G!=='undefined'&&G&&G.P)render()}catch(e){}
     },true);
   }catch(e){}
 })();
+
+/* ===== Mode portrait verrouillé =====
+   En portrait, le jeu est une page tournée de 90°. Sur un navigateur non plein écran (barre d'adresse visible),
+   cette page pouvait glisser sous le doigt et décaler tout l'écran (texte coupé au bord, fenêtres décalées).
+   On la fixe à l'écran, on la dimensionne sur la zone réellement visible et on interdit tout défilement de la page. */
+(function(){
+  try{
+    var st=document.createElement('style');
+    st.textContent='@media (orientation:portrait){html{position:fixed!important;top:0!important;left:100%!important;width:var(--kvh,100dvh)!important;height:var(--kvw,100dvw)!important;overflow:hidden!important}html,body{overscroll-behavior:none}}';
+    document.head.appendChild(st);
+    var R=document.documentElement;
+    function fit(){
+      var vv=window.visualViewport,h=vv?vv.height:innerHeight,w=vv?vv.width:innerWidth;
+      R.style.setProperty('--kvh',Math.round(h)+'px');R.style.setProperty('--kvw',Math.round(w)+'px');
+      if(scrollX||scrollY)scrollTo(0,0);
+    }
+    fit();
+    addEventListener('resize',fit);
+    addEventListener('orientationchange',function(){setTimeout(fit,250)});
+    addEventListener('scroll',function(){if(scrollX||scrollY)scrollTo(0,0)},{passive:true});
+    if(window.visualViewport){visualViewport.addEventListener('resize',fit);visualViewport.addEventListener('scroll',fit)}
+  }catch(e){}
+})();
