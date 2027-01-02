@@ -66,7 +66,7 @@
         m.members.forEach(x => { if (!old.includes(x.name) && !x.you) { toast('➕ ' + x.name + ' a rejoint la salle', 2200); sCard(); } });
         old.forEach(n => { if (!m.members.some(x => x.name === n)) toast('➖ ' + n + ' a quitté la salle', 2200); });
       }
-      MP.room = m; if (MP.state !== 'room' || !MP.inGame) { MP.state = 'room'; if (!MP.inGame) mpRender(); } }
+      MP.waitEnd = Date.now() + (m.wait | 0); MP.room = m; if (MP.state !== 'room' || !MP.inGame) { MP.state = 'room'; if (!MP.inGame) mpRender(); } }
     else if (m.t === 'left') { MP.room = null; MP.ready = false; MP.state = 'menu'; mpRender(); }
     else if (m.t === 'state') onState(m.v, m.seat);
     else if (m.t === 'ev') { if (MP.inGame) onEvents(m.list); }
@@ -95,36 +95,66 @@
         MP.name = ($('mpname').value || 'Joueur').trim().slice(0, 16) || 'Joueur'; MP.url = $('mpurl').value.trim();
         ls.set('kdm_name', MP.name); ls.set('kdm_server', MP.url); sid = ls.get('kdm_sid') || null;
         $('mpstat').textContent = 'Connexion…'; $('mpgo').disabled = true; shouldReconnect = true;
-        try { await connect(MP.url, MP.name); MP.state = 'menu'; MP.status = ''; mpRender(); }
+        try { await connect(MP.url, MP.name); MP.state = 'menu'; MP.status = ''; mpRender(); if (MP.auto) { const code = MP.auto.code; MP.auto = null; send({ t: 'join', room: code }); } }
         catch (e) { shouldReconnect = false; MP.status = '❌ ' + e.message; mpRender(); }
       };
     } else if (MP.state === 'menu') {
-      b.innerHTML = '<b>Bonjour ' + MP.name.replace(/</g, '') + ' !</b><button class="mb g" id="mpcr" style="text-align:center">➕ Créer une salle</button>' +
+      b.innerHTML = '<div class="lob"><div class="lobl"><b>Bonjour ' + MP.name.replace(/</g, '') + ' !</b>' +
+        '<button class="mb g big" id="mpquick" style="text-align:center">🌍 Partie rapide<br><small>Joue tout de suite avec des joueurs en ligne (des robots complètent la table)</small></button>' +
+        '<small class="st">Pas de bonus en partie rapide pour l\'instant.</small></div>' +
+        '<div class="lobr"><label>Avec des amis</label><button class="mb bl" id="mpcr" style="text-align:center">➕ Créer une salle privée</button>' +
         '<label>… ou entre le code d\'une salle</label><input id="mpcode" class="mpin" maxlength="4" placeholder="ABCD" autocapitalize="characters" style="text-transform:uppercase;text-align:center;letter-spacing:4px">' +
-        '<button class="mb bl" id="mpjn" style="text-align:center">Rejoindre</button>';
+        '<button class="mb bl" id="mpjn" style="text-align:center">Rejoindre</button></div></div>';
+      $('mpquick').onclick = () => send({ t: 'quick' });
       $('mpcr').onclick = () => send({ t: 'create' });
       $('mpjn').onclick = () => send({ t: 'join', room: $('mpcode').value.trim() });
     } else if (MP.state === 'room' && MP.room) {
       const r = MP.room, N = Math.max(r.n || 4, r.members.length), nb = Math.max(0, N - r.members.length), esc = x => String(x).replace(/[<>&"]/g, '');
-      const seat = m => '<div class="seat' + (m.host ? ' h' : '') + (m.you ? ' me' : '') + '"><div class="sav">' + avatar(m.av) + '</div><b>' + (m.host ? '👑 ' : '') + esc(m.name) + '</b><small>Niv ' + m.lvl + (m.you ? ' · toi' : '') + '</small>' + (m.ready ? '<i>✅ prêt</i>' : (m.host ? '<i>créateur</i>' : '<i class="w">en attente</i>')) + '</div>';
-      const bot = '<div class="seat bot"><div class="sav">🤖</div><b>Robot</b><small>complète la table</small><i class="w">&nbsp;</i></div>';
-      const ready = r.members.filter(m => m.ready && !m.host).length, others = r.members.length - 1;
-      b.innerHTML = '<div class="lob"><div class="lobl"><label>Code de la salle (à donner à tes amis)</label><div class="code">' + r.code + '</div>' +
-        '<div class="cnt2">👥 ' + r.members.length + ' joueur' + (r.members.length > 1 ? 's' : '') + (nb ? ' · 🤖 ' + nb + ' robot' + (nb > 1 ? 's' : '') : '') + ' · table de ' + N + '</div>' +
-        '<div class="seats">' + r.members.map(seat).join('') + Array(nb + 1).join(bot) + '</div></div>' +
-        '<div class="lobr"><label>Tes bonus pour cette partie</label><div id="mpslots"></div>' +
-        (r.host ? '<label>Joueurs à la table (les places libres : robots)</label><div class="row2" id="mpn"></div><button class="mb g" id="mpgo2" style="text-align:center">▶ Lancer la partie' + (others > 0 ? ' (' + ready + '/' + others + ' prêts)' : '') + '</button>'
-          : '<button class="mb ' + (MP.ready ? 'or' : 'g') + '" id="mpready" style="text-align:center">' + (MP.ready ? '✋ Je ne suis plus prêt' : '✅ Je suis prêt') + '</button><small class="st">Le créateur lance la partie.</small>') +
-        '<button class="mb sm" id="mpleave" style="text-align:center">Quitter la salle</button></div></div>';
-      if (bonusSlots) { $('mpslots').appendChild(bonusSlots); renderBonusSlots(); }
-      sendProfile();
-      if (r.host) {
-        const nbx = $('mpn'); [3, 4, 5, 6].forEach(k => { const x = document.createElement('button'); x.className = 'sec'; x.textContent = k; x.disabled = k < r.members.length; x.style.outline = k === N ? '3px solid var(--gold)' : ''; x.onclick = () => send({ t: 'size', n: k }); nbx.appendChild(x); });
-        $('mpgo2').onclick = () => { sendProfile(); send({ t: 'start', n: N }); };
-      } else $('mpready').onclick = () => { MP.ready = !MP.ready; send({ t: 'ready', v: MP.ready }); mpRender(); };
+      const seat = m => '<div class="seat' + (m.host && !r.pub ? ' h' : '') + (m.you ? ' me' : '') + '"><div class="sav">' + avatar(m.av) + '</div><b>' + (m.host && !r.pub ? '👑 ' : '') + esc(m.name) + '</b><small>Niv ' + m.lvl + (m.you ? ' · toi' : '') + '</small>' + (r.pub ? '<i class="w">&nbsp;</i>' : (m.ready ? '<i>✅ prêt</i>' : (m.host ? '<i>créateur</i>' : '<i class="w">en attente</i>'))) + '</div>';
+      const bot = '<div class="seat bot"><div class="sav">🤖</div><b>Robot</b><small>' + (r.pub ? "si personne d'autre" : 'complète la table') + '</small><i class="w">&nbsp;</i></div>';
+      const seats = '<div class="seats">' + r.members.map(seat).join('') + Array(nb + 1).join(bot) + '</div>';
+      if (r.pub) {
+        b.innerHTML = '<div class="lob"><div class="lobl"><label>🌍 Partie rapide en ligne</label><div class="cnt2" id="mpwait"></div>' +
+          '<div class="cnt2">👥 ' + r.members.length + ' joueur' + (r.members.length > 1 ? 's' : '') + ' dans cette salle</div>' + seats + '</div>' +
+          '<div class="lobr"><small class="st">🔎 On cherche d\'autres joueurs…<br>Les places vides seront prises par des robots 🤖.<br>Pas de bonus en partie rapide pour l\'instant.</small>' +
+          '<button class="mb sm" id="mpleave" style="text-align:center">Quitter</button></div></div>';
+        if (!MP.waitT) MP.waitT = setInterval(tickWait, 250);
+        tickWait(); sendProfile();
+      } else {
+        const ready = r.members.filter(m => m.ready && !m.host).length, others = r.members.length - 1;
+        b.innerHTML = '<div class="lob"><div class="lobl"><label>Code de la salle (à donner à tes amis)</label><div class="code">' + r.code + '</div>' +
+          '<div class="cnt2">👥 ' + r.members.length + ' joueur' + (r.members.length > 1 ? 's' : '') + (nb ? ' · 🤖 ' + nb + ' robot' + (nb > 1 ? 's' : '') : '') + ' · table de ' + N + '</div>' + seats + '</div>' +
+          '<div class="lobr"><label>Tes bonus pour cette partie</label><div id="mpslots"></div>' +
+          (r.host ? '<label>Joueurs à la table (les places libres : robots)</label><div class="row2" id="mpn"></div><button class="mb g" id="mpgo2" style="text-align:center">▶ Lancer la partie' + (others > 0 ? ' (' + ready + '/' + others + ' prêts)' : '') + '</button>'
+            : '<button class="mb ' + (MP.ready ? 'or' : 'g') + '" id="mpready" style="text-align:center">' + (MP.ready ? '✋ Je ne suis plus prêt' : '✅ Je suis prêt') + '</button><small class="st">Le créateur lance la partie.</small>') +
+          '<button class="mb pu" id="mpinv" style="text-align:center">📤 Inviter un ami</button>' +
+          '<button class="mb sm" id="mpleave" style="text-align:center">Quitter la salle</button></div></div>';
+        if (bonusSlots) { $('mpslots').appendChild(bonusSlots); renderBonusSlots(); }
+        sendProfile();
+        if (r.host) {
+          const nbx = $('mpn'); [3, 4, 5, 6].forEach(k => { const x = document.createElement('button'); x.className = 'sec'; x.textContent = k; x.disabled = k < r.members.length; x.style.outline = k === N ? '3px solid var(--gold)' : ''; x.onclick = () => send({ t: 'size', n: k }); nbx.appendChild(x); });
+          $('mpgo2').onclick = () => { sendProfile(); send({ t: 'start', n: N }); };
+        } else $('mpready').onclick = () => { MP.ready = !MP.ready; send({ t: 'ready', v: MP.ready }); mpRender(); };
+        $('mpinv').onclick = () => MP.invite();
+      }
       $('mpleave').onclick = () => { send({ t: 'leave' }); };
     }
   }
+  function tickWait() {   // compte à rebours de la partie rapide
+    const e = $('mpwait');
+    if (!e || !MP.room || !MP.room.pub || MP.inGame || MP.state !== 'room') { clearInterval(MP.waitT); MP.waitT = null; return; }
+    const n = Math.max(0, Math.ceil(((MP.waitEnd || 0) - Date.now()) / 1000));
+    e.textContent = n > 0 ? '⏱ Départ dans ' + n + ' s' : "🚀 C'est parti…";
+  }
+  MP.invite = function () {   // partage le code de salle (WhatsApp, SMS…) avec un lien qui ouvre le jeu et rejoint la salle
+    const r = MP.room; if (!r || r.pub) return;
+    let u = location.origin + location.pathname + '?salle=' + r.code;
+    try { if (new URL(MP.url).host !== location.host) u += '&srv=' + encodeURIComponent(MP.url); } catch (e) { }
+    const text = 'Rejoins ma partie de Kilo de merde ! Code de la salle : ' + r.code;
+    if (navigator.share) navigator.share({ title: 'Kilo de merde', text, url: u }).catch(() => { });
+    else if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text + ' ' + u).then(() => toast('📋 Lien copié : colle-le dans un message', 2600), () => toast(text + ' ' + u, 7000));
+    else toast(text + ' ' + u, 7000);
+  };
   function sendProfile() {   // bonus choisis (que le joueur possède), avatar et niveau
     const slots = (PF.selSlots || []).filter(id => id && (PF.bag[id] || 0) > 0);
     const cnt = {}; const ok = slots.filter(id => (cnt[id] = (cnt[id] || 0) + 1) <= (PF.bag[id] || 0));
@@ -136,6 +166,17 @@
   };
   // le choix des bonus change : on prévient le serveur
   const _rbs = renderBonusSlots; renderBonusSlots = function () { _rbs(); if (MP.state === 'room' && !MP.inGame) sendProfile(); };
+
+  // lien d'invitation : ?salle=ABCD (et &srv=adresse du serveur si la page n'est pas servie par lui)
+  try {
+    const q = new URLSearchParams(location.search), code = (q.get('salle') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4), srv = q.get('srv');
+    if (code.length === 4) {
+      MP.auto = { code, srv: srv && /^wss?:\/\//.test(srv) ? srv : null };
+      history.replaceState(null, '', location.pathname);
+      const _sh = showHome;
+      showHome = function () { _sh(); setTimeout(() => { if (!MP.auto) return; MP.open(); if (MP.auto.srv) { MP.url = MP.auto.srv; mpRender(); } toast('Invitation : salle ' + code + '. Connecte-toi pour la rejoindre.', 5000); }, 500); };
+    }
+  } catch (e) { }
 
   // bouton Multijoueurs du menu
   const mb = document.querySelector('#hm1 .mb.gr');
@@ -348,7 +389,7 @@
       '<div class="final-head"><span class="final-name">Classement</span><span>Kilos</span><span>Gagnées</span></div>' + rows +
       '<p class="final-note">Moins de kilos = meilleur classement. À égalité, les manches gagnées départagent.</p>' +
       '<div class="sr final-reward"><span>🏆 Classement : ' + pos + '</span><b>+' + reward[0] + ' XP · +' + reward[1] + ' <img class="pc" src="piece.png" alt="or"></b></div>' +
-      '<div class="row2"><button class="sec" onclick="MP.again()">Rejouer</button><button class="sec" onclick="MP.leave()">Accueil</button></div></div></div>';
+      '<div class="row2"><button class="sec" onclick="MP.again()">' + (MP.room && MP.room.pub ? '🌍 Nouvelle partie' : 'Rejouer') + '</button><button class="sec" onclick="MP.leave()">Accueil</button></div></div></div>';
     $('over').style.display = 'flex'; render();
     setTimeout(() => gain(reward[0], reward[1], 'Classement : ' + pos), 900);
   }
@@ -395,5 +436,5 @@
     document.body.classList.remove('shake'); showHome();
   };
   MP.drop = function () { if (ws) ws.close(); };   // coupe la connexion (pour tester la reconnexion)
-  MP.again = function () { send({ t: 'leave' }); cleanup(); MP.room = null; MP.state = 'menu'; dealT0 = 0; MP.open(); };
+  MP.again = function () { const pub = MP.room && MP.room.pub; send({ t: 'leave' }); cleanup(); MP.room = null; MP.state = 'menu'; dealT0 = 0; MP.open(); if (pub) setTimeout(() => send({ t: 'quick' }), 150); };
 })();
