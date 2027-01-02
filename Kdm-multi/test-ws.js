@@ -17,7 +17,7 @@ async function waitFor(cond, ms = 10000, step = 30) {
 }
 
 (async () => {
-  const srv = await start(0, { scale: SCALE }), port = srv.address().port, url = 'ws://127.0.0.1:' + port;
+  const srv = await start(0, { scale: SCALE, quickWait: 1500, quickAfter: 600, quickMax: 3000 }), port = srv.address().port, url = 'ws://127.0.0.1:' + port;
   let privacy = 0, statesSeen = 0, giveLeaks = 0, rngSeed = 7;
   function mk(name, withBot = true) {
     const c = { name, id: null, view: null, seat: -1, room: null, errors: [], refused: [], closed: false, bot: createBot(E.rngFrom(rngSeed++), { scale: SCALE }), ws: null, drive: null, welcomed: false };
@@ -59,6 +59,12 @@ async function waitFor(cond, ms = 10000, step = 30) {
   B.send({ t: 'start' }); await sleep(150); ok(B.errors.some(e => /créateur/.test(e)), "un joueur qui n'est pas le créateur ne peut pas lancer la partie");
   D.send('ceci n est pas du json'); D.send({ t: 'nimporte' }); D.send([1, 2]); await sleep(150);
   ok(D.errors.length >= 3 && !D.closed, 'messages illisibles ou inconnus : refusés sans couper la connexion');
+  A.send({ t: 'bonus', slots: [], av: 3, lvl: 12 }); B.send({ t: 'bonus', slots: [], av: 9, lvl: 4 }); await sleep(200);
+  const mA = A.room.members.find(x => x.name === 'Bob'); ok(mA && mA.av === 9 && mA.lvl === 4, 'le salon montre l\'avatar et le niveau de chaque joueur');
+  B.send({ t: 'ready', v: true }); await sleep(200); ok(A.room.members.find(x => x.name === 'Bob').ready === true, 'le « prêt » de Bob est vu par Alice'); B.send({ t: 'ready', v: false });
+  A.send({ t: 'size', n: 5 }); await sleep(200); ok(B.room.n === 5, 'le nombre de joueurs choisi par le créateur est vu par tous');
+  B.send({ t: 'size', n: 6 }); await sleep(150); ok(B.errors.some(e => /créateur/.test(e)) && A.room.n === 5, 'un autre joueur ne peut pas changer le nombre de joueurs');
+  A.send({ t: 'size', n: 2 }); await sleep(150); ok(A.room.n === 5, 'un nombre de joueurs invalide est refusé');
   [A, B, C, D].forEach((c, i) => c.send({ t: 'bonus', slots: [['papier', 'mouche', 'chasse'], ['insecticide', 'ventouse', 'xxx'], ['papier', 'papier', 'papier', 'papier'], []][i] }));
   await sleep(100);
   const X = mk('Intrus'); await X.connect(); X.send({ t: 'a', a: { t: 'tap' } }); X.send({ t: 'join', room: 'ZZZZ' }); await sleep(150);
@@ -95,6 +101,36 @@ async function waitFor(cond, ms = 10000, step = 30) {
   ok(F.errors.some(e => /commencée/.test(e)), 'on ne peut pas rejoindre une partie déjà commencée');
   const Fl = mk('Spammeur'); await Fl.connect(); for (let i = 0; i < 300; i++) Fl.send({ t: 'ping', echo: i });
   const cut = await waitFor(() => Fl.closed, 3000); ok(cut, 'un client qui envoie 300 messages à la seconde est déconnecté');
+
+  // ---------- parties rapides (salles publiques)
+  console.log('  — parties rapides —');
+  const Q1 = mk('Qa'), Q2 = mk('Qb'), Q3 = mk('Qc'); await Promise.all([Q1, Q2, Q3].map(c => c.connect()));
+  Q1.send({ t: 'quick' }); await waitFor(() => Q1.room, 2000);
+  ok(Q1.room.pub && Q1.room.wait > 0 && Q1.room.wait <= 1500, 'partie rapide : une salle publique avec un compte à rebours');
+  Q2.send({ t: 'quick' }); await waitFor(() => Q2.room, 2000);
+  ok(Q2.room.code === Q1.room.code && Q2.room.members.length === 2, 'partie rapide : le deuxième joueur arrive dans la même salle');
+  Q3.send({ t: 'join', room: Q1.room.code }); await sleep(150);
+  ok(Q3.errors.some(e => /introuvable/.test(e)), 'on ne peut pas entrer dans une salle publique avec un code');
+  Q1.send({ t: 'start' }); Q1.send({ t: 'size', n: 6 }); await sleep(150);
+  ok(Q1.errors.some(e => /automatique/.test(e)) && Q1.errors.some(e => /table de 4/.test(e)), 'partie rapide : pas de lancement ni de taille choisis à la main');
+  Q1.send({ t: 'bonus', slots: ['papier', 'mouche'], av: 1, lvl: 5 });
+  const quickRoom = srv.rooms.get(Q1.room.code);
+  await waitFor(() => Q1.view && Q2.view, 6000);
+  ok(Q1.view && Q1.view.players.length === 4 && quickRoom.members.every(m => m.bonus.length === 0), 'lancement automatique à 4 joueurs, sans bonus déclarés par les joueurs');
+  ok(Q1.view && Q1.view.players.filter(p => /🤖/.test(p.name)).length === 2 && Q1.view.players.filter(p => !/🤖/.test(p.name)).length === 2, 'les robots sont étiquetés 🤖, les vrais joueurs non');
+  const S1 = mk('Seul'); await S1.connect(); S1.send({ t: 'quick' }); await waitFor(() => S1.view, 6000);
+  ok(S1.view && S1.view.players.length === 4 && S1.view.players.filter(p => /🤖/.test(p.name)).length === 3, 'un joueur seul : la partie démarre quand même, avec 3 robots');
+  const H = [1, 2, 3, 4].map(i => mk('Hu' + i)); await Promise.all(H.map(c => c.connect())); const tH = Date.now();
+  H.forEach(c => c.send({ t: 'quick' })); await waitFor(() => H.every(c => c.view), 6000);
+  ok(H.every(c => c.view) && H[0].view.players.every(p => !/🤖/.test(p.name)) && new Set(H.map(c => c.room.code)).size === 1, 'quatre joueurs : même salle, départ sans robot');
+  const B1 = mk('Connard'); await B1.connect(); B1.send({ t: 'quick' }); await waitFor(() => B1.room, 2000);
+  ok(B1.room.members.find(m => m.you) && /^Joueur\d{4}$/.test(B1.room.members.find(m => m.you).name), 'un pseudo insultant est remplacé en partie publique');
+  const Lv = mk('Parti'); await Lv.connect(); Lv.send({ t: 'quick' }); await waitFor(() => Lv.room, 2000); const codeLv = Lv.room.code;
+  const others = [...srv.rooms.values()].filter(r => r.pub && !r.game && r.code === codeLv && r.members.length === 1).length;
+  Lv.send({ t: 'leave' }); await sleep(200);
+  ok(others === 1 && !srv.rooms.has(codeLv) || srv.rooms.get(codeLv) && srv.rooms.get(codeLv).members.length > 0, 'une salle publique abandonnée disparaît');
+  const hj = await (await fetch('http://127.0.0.1:' + port + '/health')).json(); ok(typeof hj.online === 'number' && hj.online > 5, 'le serveur indique le nombre de joueurs en ligne : ' + hj.online);
+  [Q1, Q2, Q3, S1, B1, Lv, ...H].forEach(c => { clearInterval(c.drive); try { c.ws.close(); } catch (e) { } });
 
   [A, B, C, D, X, F, Fl].forEach(c => { clearInterval(c.drive); try { c.ws.close(); } catch (e) { } });
   await sleep(200); srv.stop();

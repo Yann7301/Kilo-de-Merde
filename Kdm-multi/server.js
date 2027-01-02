@@ -14,13 +14,14 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.
 function start(port, opts = {}) {
   const SCALE = opts.scale || +process.env.SCALE || 1, STATIC = opts.static != null ? opts.static : (process.env.STATIC || '');
   const ORIGINS = (opts.origins || process.env.ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+  const QUICK_N = 4, QUICK_WAIT = opts.quickWait || +process.env.QUICK_WAIT_MS || 20000, QUICK_MAX = opts.quickMax || +process.env.QUICK_MAX_MS || 35000, QUICK_AFTER = opts.quickAfter || +process.env.QUICK_AFTER_MS || 8000;
   const rooms = new Map(), sessions = new Map();   // sessions : id -> { id, name, conn, room }
   const T = {}; Object.keys(E.DEFAULT_T).forEach(k => { T[k] = E.DEFAULT_T[k] / SCALE; });
 
   // ---------- HTTP : santé + fichiers du jeu (pratique pour tester sur le Wi-Fi)
   const server = http.createServer((req, res) => {
     const url = decodeURIComponent((req.url || '/').split('?')[0]);
-    if (url === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, rooms: rooms.size })); return; }
+    if (url === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, rooms: rooms.size, online: [...sessions.values()].filter(x => x.conn).length })); return; }
     if (!STATIC) { res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); res.end('Serveur Kilo de merde : en marche.'); return; }
     let f = path.normalize(path.join(STATIC, url === '/' ? 'index.html' : url));
     if (!f.startsWith(path.resolve(STATIC))) { res.writeHead(403); res.end(); return; }   // pas de sortie du dossier
@@ -98,8 +99,14 @@ function start(port, opts = {}) {
 
   // ---------- salles et sessions
   const cleanName = s => String(s == null ? '' : s).replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, MAX_NAME) || 'Joueur';
+  // pseudos en partie publique : filtre simple (insultes, haine, termes sexuels) ; un pseudo refusé devient « Joueur1234 »
+  const BAD_PART = ['salope', 'connard', 'connasse', 'enculer', 'encule', 'nigger', 'nigga', 'negre', 'pedophile', 'pedo', 'nazi', 'hitler', 'bitch', 'fuck', 'cunt', 'bougnoul', 'youpin', 'gouine'], BAD_EXACT = ['fdp', 'ntm', 'pute', 'pd', 'tg', 'nique', 'niquer', 'sexe', 'bite'];
+  function okName(name) {
+    const n = String(name).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/0/g, 'o').replace(/[1!|]/g, 'i').replace(/3/g, 'e').replace(/[4@]/g, 'a').replace(/[5$]/g, 's').replace(/[^a-z]/g, '');
+    return !BAD_PART.some(w => n.includes(w)) && !BAD_EXACT.includes(n);
+  }
   function newCode() { const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; for (let t = 0; t < 50; t++) { let c = ''; for (let i = 0; i < 4; i++) c += A[crypto.randomInt(A.length)]; if (!rooms.has(c)) return c; } return null; }
-  function roomInfo(r, s) { return { t: 'room', code: r.code, host: r.host === s.id, started: !!r.game, members: r.members.map(m => ({ name: m.name, you: m.id === s.id, host: m.id === r.host, av: m.av | 0, lvl: m.lvl | 0 || 1, ready: !!m.ready })), n: r.n || 4, max: 6 }; }
+  function roomInfo(r, s) { return { t: 'room', code: r.code, host: r.host === s.id, started: !!r.game, members: r.members.map(m => ({ name: m.name, you: m.id === s.id, host: m.id === r.host, av: m.av | 0, lvl: m.lvl | 0 || 1, ready: !!m.ready })), n: r.n || 4, max: 6, pub: !!r.pub, wait: r.pub && !r.game ? Math.max(0, (r.startAt || 0) - Date.now()) : 0 }; }
   function broadcastRoom(r) { r.members.forEach(m => { if (m.conn) m.conn.send(roomInfo(r, m)); }); }
   function sendState(r, force) {
     const G = r.game; if (!G) return; const now = Date.now();
@@ -115,14 +122,14 @@ function start(port, opts = {}) {
     if (r.game) {   // en pleine partie : un robot prend la place, on peut revenir avec le même identifiant
       const p = r.game.players.find(x => x.id === s.id); if (p) { p.auto = true; r.game.ver++; }
       if (!disconnected) { r.members = r.members.filter(m => m.id !== s.id); s.room = null; }
-    } else { r.members = r.members.filter(m => m.id !== s.id); s.room = null; if (r.host === s.id && r.members.length) r.host = r.members[0].id; broadcastRoom(r); }
+    } else { r.members = r.members.filter(m => m.id !== s.id); s.room = null; if (r.host === s.id && r.members.length) r.host = r.members[0].id; if (r.pub && !r.members.length) rooms.delete(r.code); else broadcastRoom(r); }
     if (!r.members.some(m => m.conn)) r.emptySince = Date.now();
   }
   function startGame(r, wantN) {
     const humans = r.members, n = Math.max(3, Math.min(6, Math.max(humans.length, wantN | 0 || humans.length)));
     const names = BOT_NAMES.filter(x => !humans.some(h => h.name === x)); const players = humans.map(m => ({ id: m.id, name: m.name, bonus: m.bonus || [], av: m.av || 0, lvl: m.lvl || 1 }));
     const rng = Math.random;
-    while (players.length < n) { const k = players.length - humans.length; players.push({ id: 'bot' + k + '-' + r.code, name: names[k % names.length], bot: true, av: Math.floor(Math.random() * 16), lvl: 1 + Math.floor(Math.random() * 25), bonus: ['papier', 'mouche', 'chasse', 'ventouse', 'insecticide'].filter(() => rng() < .45).slice(0, 3) }); }
+    while (players.length < n) { const k = players.length - humans.length; players.push({ id: 'bot' + k + '-' + r.code, name: (r.pub ? '🤖 ' : '') + names[k % names.length], bot: true, av: Math.floor(Math.random() * 16), lvl: 1 + Math.floor(Math.random() * 25), bonus: ['papier', 'mouche', 'chasse', 'ventouse', 'insecticide'].filter(() => rng() < .45).slice(0, 3) }); }
     r.game = E.createGame(players, { rng, T });
     r.bots = {}; r.game.players.forEach(p => { r.bots[p.id] = createBot(rng, { scale: SCALE }); });
     const ev = E.start(r.game, Date.now()); r.lastSent = 0; sendEvents(r, ev); sendState(r); broadcastRoom(r);
@@ -153,6 +160,11 @@ function start(port, opts = {}) {
     sessions.forEach(s => { if (s.conn) { if (now - s.conn.last > 60000) s.conn.close(1001); else s.conn.raw(0x89, Buffer.alloc(0)); } });
   }, 20000);
 
+  const lb = setInterval(() => {   // parties rapides : départ quand la table est pleine ou que l'attente est finie (les places libres deviennent des robots)
+    const now = Date.now();
+    rooms.forEach(r => { if (r.pub && !r.game && r.members.length && (r.members.length >= r.n || now >= r.startAt)) { r.members.forEach(x => { x.bonus = []; }); startGame(r, r.n); } });
+  }, 250);
+
   // ---------- messages des clients
   function handle(c, m) {
     if (m.t === 'hello') {
@@ -177,10 +189,24 @@ function start(port, opts = {}) {
         const r = { code, host: s.id, n: 4, members: [], game: null, bots: {}, created: Date.now() };
         rooms.set(code, r); r.members.push(s); s.room = r; s.bonus = []; s.ready = false; broadcastRoom(r); return;
       }
+      case 'quick': {   // partie rapide en ligne : on rejoint une salle publique en attente, ou on en ouvre une
+        if (s.room) { c.send({ t: 'err', msg: 'déjà dans une salle' }); return; }
+        const now = Date.now(); let r = null;
+        rooms.forEach(x => { if (x.pub && !x.game && x.members.length < x.n && x.startAt - now > Math.min(2500, QUICK_WAIT / 4) && (!r || x.members.length > r.members.length)) r = x; });
+        if (!r) {
+          if (rooms.size >= MAX_ROOMS) { c.send({ t: 'err', msg: 'serveur plein' }); return; }
+          const code = newCode(); if (!code) { c.send({ t: 'err', msg: 'serveur plein' }); return; }
+          r = { code, host: s.id, pub: true, n: QUICK_N, members: [], game: null, bots: {}, created: now, startAt: now + QUICK_WAIT };
+          rooms.set(code, r);
+        } else r.startAt = Math.min(r.created + QUICK_MAX, Math.max(r.startAt, now + QUICK_AFTER));
+        if (!okName(s.name)) s.name = 'Joueur' + (1000 + crypto.randomInt(9000));
+        if (r.members.some(x => x.name === s.name)) s.name = s.name.slice(0, 12) + '#' + (2 + crypto.randomInt(98));
+        r.members.push(s); s.room = r; s.bonus = []; s.ready = false; r.emptySince = null; broadcastRoom(r); return;
+      }
       case 'join': {
         if (s.room) { c.send({ t: 'err', msg: 'déjà dans une salle' }); return; }
         const r = rooms.get(String(m.room || '').toUpperCase());
-        if (!r) { c.send({ t: 'err', msg: 'salle introuvable' }); return; }
+        if (!r || r.pub) { c.send({ t: 'err', msg: 'salle introuvable' }); return; }
         if (r.game) { c.send({ t: 'err', msg: 'partie déjà commencée' }); return; }
         if (r.members.length >= 6) { c.send({ t: 'err', msg: 'salle pleine' }); return; }
         r.members.push(s); s.room = r; s.bonus = []; s.ready = false; r.emptySince = null; broadcastRoom(r); return;
@@ -188,19 +214,20 @@ function start(port, opts = {}) {
       case 'leave': leave(s, false); c.send({ t: 'left' }); return;
       case 'bonus': {   // choix des bonus avant la partie (3 emplacements)
         if (!s.room || s.room.game) return;
-        s.bonus = (Array.isArray(m.slots) ? m.slots : []).filter(x => ALLOWED_BONUS.includes(x)).slice(0, 3);   // plus tard : vérifié avec l'inventaire du compte
+        s.bonus = s.room.pub ? [] : (Array.isArray(m.slots) ? m.slots : []).filter(x => ALLOWED_BONUS.includes(x)).slice(0, 3);   // plus tard : vérifié avec l'inventaire du compte
         const av = Number.isInteger(m.av) && m.av >= 0 && m.av < 64 ? m.av : 0, lvl = Number.isInteger(m.lvl) && m.lvl >= 1 && m.lvl <= 999 ? m.lvl : 1;   // avatar et niveau : affichage seulement
         const changed = s.av !== av || s.lvl !== lvl; s.av = av; s.lvl = lvl;
         if (changed) broadcastRoom(s.room);
         return;
       }
       case 'ready': {   // « je suis prêt » : vu par tout le monde dans le salon
-        const r = s.room; if (!r || r.game) return;
+        const r = s.room; if (!r || r.game || r.pub) return;
         const v = !!m.v; if (s.ready !== v) { s.ready = v; broadcastRoom(r); }
         return;
       }
       case 'size': {    // le créateur choisit le nombre de joueurs (les places libres seront des robots)
         const r = s.room; if (!r || r.game) return;
+        if (r.pub) { c.send({ t: 'err', msg: 'partie rapide : table de ' + r.n + ' joueurs' }); return; }
         if (r.host !== s.id) { c.send({ t: 'err', msg: 'seul le créateur choisit le nombre de joueurs' }); return; }
         const n = m.n | 0; if (n < 3 || n > 6) { c.send({ t: 'err', msg: 'entre 3 et 6 joueurs' }); return; }
         if (n < r.members.length) { c.send({ t: 'err', msg: 'trop de joueurs déjà dans la salle' }); return; }
@@ -208,6 +235,7 @@ function start(port, opts = {}) {
       }
       case 'start': {
         const r = s.room; if (!r || r.game) { c.send({ t: 'err', msg: 'pas de salle à lancer' }); return; }
+        if (r.pub) { c.send({ t: 'err', msg: 'partie rapide : lancement automatique' }); return; }
         if (r.host !== s.id) { c.send({ t: 'err', msg: 'seul le créateur lance la partie' }); return; }
         r.members.forEach(x => { x.bonus = x.bonus || []; }); startGame(r, (+m.n) || r.n); return;
       }
@@ -223,10 +251,10 @@ function start(port, opts = {}) {
   }
 
   return new Promise((resolve, reject) => {
-    server.once('error', err => { clearInterval(gc); clearInterval(hb); reject(err); });   // port déjà pris, etc.
+    server.once('error', err => { clearInterval(gc); clearInterval(hb); clearInterval(lb); reject(err); });   // port déjà pris, etc.
     server.listen(port, () => {
       server.removeAllListeners('error'); server.on('error', e => console.error('erreur du serveur :', e.message));
-      server.stop = () => { clearInterval(gc); clearInterval(hb); rooms.forEach(r => clearInterval(r.loop)); server.close(); server.closeAllConnections && server.closeAllConnections(); };
+      server.stop = () => { clearInterval(gc); clearInterval(hb); clearInterval(lb); rooms.forEach(r => clearInterval(r.loop)); server.close(); server.closeAllConnections && server.closeAllConnections(); };
       server.rooms = rooms; server.sessions = sessions;
       resolve(server);
     });
